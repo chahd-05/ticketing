@@ -1,20 +1,35 @@
 import {
     Body,
     Controller,
-    Post
-} from "@nestjs/common";
+    Get,
+    Param,
+    Patch,
+    Post,
+    Query,
+} from '@nestjs/common';
 
-import { ReservationsService } from "./reservations.service";
-import { createReservationDto } from "./dto/create-reservation.dto";
+import { ReservationsService } from './reservations.service';
+import { createReservationDto } from './dto/create-reservation.dto';
+import { FindReservationsDto } from './dto/find-reservations.dto';
 
 @Controller('reservations')
-export class ReservationController {
+export class ReservationsController {
     constructor(
         private readonly reservationsService: ReservationsService,
-    ) { }
+    ) {}
 
     @Post()
     create(@Body() createReservationDto: createReservationDto) {
         return this.reservationsService.create(createReservationDto);
+    }
+
+    @Get()
+    findAll(@Query() filters: FindReservationsDto) {
+        return this.reservationsService.findAll(filters);
+    }
+
+    @Patch(':id/cancel')
+    cancel(@Param('id') id: string) {
+        return this.reservationsService.cancel(id);
     }
 }
