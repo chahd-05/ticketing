@@ -1,10 +1,12 @@
 import { Prop, Schema, SchemaFactory } from "@nestjs/mongoose";
-import { HydratedDocument } from "mongoose";
+import { HydratedDocument, Types } from "mongoose";
 
 export type EventDocument = HydratedDocument<Event>;
 
 @Schema()
 export class TicketCategory {
+    _id: Types.ObjectId;
+    
     @Prop({ required: true, trim: true })
     name: string;
 
