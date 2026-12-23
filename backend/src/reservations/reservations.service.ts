@@ -1,4 +1,3 @@
-
 import {
     ConflictException,
     Injectable,
@@ -14,6 +13,7 @@ import {
     ReservationStatus,
 } from './schemas/reservation.schema';
 import { createReservationDto } from './dto/create-reservation.dto';
+import { FindReservationsDto } from './dto/find-reservations.dto';
 
 @Injectable()
 export class ReservationsService {
@@ -84,5 +84,91 @@ export class ReservationsService {
 
             throw error;
         }
+    }
+
+    async findAll(filters: FindReservationsDto) {
+        const query: Record<string, unknown> = {};
+
+        if (filters.status) {
+            query.status = filters.status;
+        }
+
+        if (filters.eventId) {
+            query.event = new Types.ObjectId(filters.eventId);
+        }
+
+        if (filters.categoryId) {
+            query.categoryId = new Types.ObjectId(filters.categoryId);
+        }
+
+        return this.reservationModel
+            .find(query)
+            .populate('event')
+            .sort({ createdAt: -1 });
+    }
+
+    async cancel(id: string) {
+        const reservation = await this.reservationModel.findOneAndUpdate(
+            {
+                _id: new Types.ObjectId(id),
+                status: ReservationStatus.CONFIRMED,
+            },
+            {
+                $set: {
+                    status: ReservationStatus.CANCELLED,
+                },
+            },
+            { returnDocument: 'after' },
+        );
+
+        if (!reservation) {
+            const existingReservation =
+                await this.reservationModel.findById(id);
+
+            if (!existingReservation) {
+                throw new NotFoundException('Reservation not found');
+            }
+
+            throw new ConflictException('Reservation is already cancelled');
+        }
+
+        try {
+            const stockResult = await this.eventModel.updateOne(
+                {
+                    _id: reservation.event,
+                    'ticketCategories._id': reservation.categoryId,
+                },
+                {
+                    $inc: {
+                        'ticketCategories.$.remaining': reservation.quantity,
+                    },
+                },
+            );
+
+            if (stockResult.matchedCount !== 1) {
+                throw new NotFoundException(
+                    'Event or ticket category not found',
+                );
+            }
+        } catch (error) {
+            // Restore the reservation status if stock restoration fails.
+            await this.reservationModel.updateOne(
+                {
+                    _id: reservation._id,
+                    status: ReservationStatus.CANCELLED,
+                },
+                {
+                    $set: {
+                        status: ReservationStatus.CONFIRMED,
+                    },
+                },
+            );
+
+            throw error;
+        }
+
+        return this.reservationModel
+            .findById(reservation._id)
+            .populate('event');
     }
 }
