@@ -6,7 +6,7 @@ import {
 } from "./schemas/reservation.schema";
 import { Event, EventSchema } from "../events/schemas/event.schema";
 import { ReservationsService } from "./reservations.service";
-import { ReservationController } from "./reservations.controller";
+import { ReservationsController } from "./reservations.controller";
 
 @Module({
     imports: [
@@ -15,7 +15,7 @@ import { ReservationController } from "./reservations.controller";
             { name: Event.name, schema: EventSchema}
         ]),
     ],
-    controllers: [ReservationController],
+    controllers: [ReservationsController],
     providers: [ReservationsService],
 })
 export class ReservationsModule {}
