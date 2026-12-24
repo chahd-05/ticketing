@@ -1,0 +1,78 @@
+@baseUrl = http://localhost:3000
+@eventId = 650000000000000000000001
+@categoryId = 650000000000000000000011
+@reservationId = REPLACE_WITH_RESERVATION_ID
+
+### EVENTS
+
+### Create an event
+POST {{baseUrl}}/events
+Content-Type: application/json
+
+{
+  "title": "Developer Conference",
+  "description": "A conference about modern backend development",
+  "date": "2027-06-15T10:00:00.000Z",
+  "category": "Technology",
+  "ticketCategories": [
+    {
+      "name": "Standard",
+      "price": 150,
+      "capacity": 100
+    },
+    {
+      "name": "VIP",
+      "price": 300,
+      "capacity": 30
+    }
+  ]
+}
+
+### List all events
+GET {{baseUrl}}/events
+
+### Search and filter events
+GET {{baseUrl}}/events?category=Technology&search=conference&page=1&limit=10
+
+### Filter events by date range
+GET {{baseUrl}}/events?startDate=2027-01-01&endDate=2027-12-31
+
+### Get one event
+GET {{baseUrl}}/events/{{eventId}}
+
+### Update an event
+PATCH {{baseUrl}}/events/{{eventId}}
+Content-Type: application/json
+
+{
+  "description": "Updated event description"
+}
+
+### Delete an event (destructive)
+# Uncomment only when you intentionally want to delete this event.
+# DELETE {{baseUrl}}/events/{{eventId}}
+
+
+### RESERVATIONS
+
+### Create a reservation using seeded event data
+POST {{baseUrl}}/reservations
+Content-Type: application/json
+
+{
+  "eventId": "{{eventId}}",
+  "categoryId": "{{categoryId}}",
+  "quantity": 2
+}
+
+### List all reservations
+GET {{baseUrl}}/reservations
+
+### Filter reservations by status
+GET {{baseUrl}}/reservations?status=CONFIRMED
+
+### Filter reservations by event
+GET {{baseUrl}}/reservations?eventId={{eventId}}
+
+### Cancel a reservation
+PATCH {{baseUrl}}/reservations/{{reservationId}}/cancel
