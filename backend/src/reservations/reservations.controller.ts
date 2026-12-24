@@ -11,12 +11,12 @@ import {
 import { ReservationsService } from './reservations.service';
 import { createReservationDto } from './dto/create-reservation.dto';
 import { FindReservationsDto } from './dto/find-reservations.dto';
-
+import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 @Controller('reservations')
 export class ReservationsController {
     constructor(
         private readonly reservationsService: ReservationsService,
-    ) {}
+    ) { }
 
     @Post()
     create(@Body() createReservationDto: createReservationDto) {
@@ -29,7 +29,7 @@ export class ReservationsController {
     }
 
     @Patch(':id/cancel')
-    cancel(@Param('id') id: string) {
+    cancel(@Param('id', ParseObjectIdPipe) id: string) {
         return this.reservationsService.cancel(id);
     }
 }
