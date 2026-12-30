@@ -1,17 +1,31 @@
-import { MongooseModule } from "@nestjs/mongoose";
-import {User, UserSchema} from './schemas/user.schema';
-import { Module } from "@nestjs/common";
-import { UsersService } from "./users.service";
-import { UserController } from "./users.controller";
+import { MongooseModule } from '@nestjs/mongoose';
+import { User, UserSchema } from './schemas/user.schema';
+import { Module } from '@nestjs/common';
+import { UsersService } from './users.service';
+import { UserController } from './users.controller';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { SignOptions } from 'jsonwebtoken';
 
 @Module({
     imports: [
         MongooseModule.forFeature([
-            {name: User.name, schema: UserSchema},
+            { name: User.name, schema: UserSchema },
         ]),
+
+        JwtModule.registerAsync({
+            imports: [ConfigModule],
+            inject: [ConfigService],
+            useFactory: (configService: ConfigService) => ({
+                secret: configService.getOrThrow<string>('JWT_SECRET'),
+                signOptions: {
+                    expiresIn: (configService.get<string>('JWT_EXPIRES_IN') || '1d') as SignOptions['expiresIn'],
+                },
+            }),
+        }),
     ],
     controllers: [UserController],
     providers: [UsersService],
-    exports: [MongooseModule],
+    exports: [MongooseModule, JwtModule, UsersService],
 })
-export class UsersModule {}
+export class UsersModule { }
