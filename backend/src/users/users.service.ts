@@ -61,7 +61,7 @@ export class UsersService {
         }
 
         const accessToken = this.jwtService.sign(payload);
-        
+
         return {
             access_token: accessToken,
             user: {
@@ -71,5 +71,11 @@ export class UsersService {
             },
         };
     }
+
+    async findById(userId: string) {
+            return this.userModel
+            .findById(userId)
+            .select('_id email role');
+        }
 
 }
