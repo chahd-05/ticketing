@@ -6,7 +6,7 @@ import { UserController } from './users.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { SignOptions } from 'jsonwebtoken';
-import { JwtStrategy } from '../auth/jwt.strategy.ts/jwt.strategy';
+import { JwtStrategy } from '../auth/strategies/jwt.strategy';
 import { PassportModule } from '@nestjs/passport';
 
 @Module({
