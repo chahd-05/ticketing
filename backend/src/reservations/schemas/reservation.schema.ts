@@ -14,6 +14,14 @@ export enum ReservationStatus {
 
 @Schema({ timestamps: true })
 export class Reservation {
+
+    @Prop({
+        type: MongooseSchema.Types.ObjectId,
+        ref: 'User',
+        required: true,
+    })
+    user: Types.ObjectId;
+
     @Prop({
         type: MongooseSchema.Types.ObjectId,
         ref: 'Event',
