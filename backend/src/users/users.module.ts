@@ -6,6 +6,8 @@ import { UserController } from './users.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { SignOptions } from 'jsonwebtoken';
+import { JwtStrategy } from '../auth/jwt.strategy.ts/jwt.strategy';
+import { PassportModule } from '@nestjs/passport';
 
 @Module({
     imports: [
@@ -23,9 +25,13 @@ import { SignOptions } from 'jsonwebtoken';
                 },
             }),
         }),
+
+        PassportModule.register({
+            defaultStrategy: 'jwt',
+        })
     ],
     controllers: [UserController],
-    providers: [UsersService],
+    providers: [UsersService, JwtStrategy],
     exports: [MongooseModule, JwtModule, UsersService],
 })
 export class UsersModule { }
