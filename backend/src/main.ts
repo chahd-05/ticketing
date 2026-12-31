@@ -10,6 +10,17 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const port = Number(configService.get<string>('PORT') ?? 3000);
 
+  const corsOrigins = (
+    configService.get<string>('CORS_ORIGINS') ?? ''
+  )
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter((origin) => origin.length > 0);
+
+  app.enableCors({
+    origin: corsOrigins,
+  });
+
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
