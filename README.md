@@ -6,7 +6,12 @@ A REST API for managing events and ticket reservations, built with NestJS, TypeS
 
 - NestJS and TypeScript
 - MongoDB and Mongoose
+- Authentication with Passport and JWT
+- Password hashing
+- Role-based authorization (USER and ADMIN)
 - DTO validation with class-validator and class-transformer
+- CORS configuration
+- Global exception handling
 - Jest and Supertest
 - Docker Compose
 
@@ -16,9 +21,11 @@ A REST API for managing events and ticket reservations, built with NestJS, TypeS
 ticketing-backend/
 ├── backend/
 │   ├── src/
+│   │   ├── auth/
 │   │   ├── common/
 │   │   ├── events/
 │   │   ├── reservations/
+│   │   ├── users/
 │   │   ├── database/
 │   │   ├── app.module.ts
 │   │   └── main.ts
@@ -60,13 +67,51 @@ Create your local environment file:
 Copy-Item .env.example .env
 ```
 
-Configure `.env`:
+## Environment Configuration
+
+Configure your `.env` file with the required variables:
 
 ```env
 PORT=3000
 MONGODBURI=mongodb://localhost:27017/ticketing
 NODE_ENV=development
+JWT_SECRET=replace_with_a_secure_secret
+JWT_EXPIRES_IN=1d
+CORS_ORIGINS=http://localhost:5173
 ```
+
+| Variable | Description |
+|---|---|
+| `PORT` | Port used by the API server |
+| `MONGODBURI` | MongoDB connection URI |
+| `NODE_ENV` | Application environment |
+| `JWT_SECRET` | Secret used to sign and verify JWT tokens |
+| `JWT_EXPIRES_IN` | JWT token expiration duration |
+| `CORS_ORIGINS` | Comma-separated list of allowed frontend origins |
+
+### CORS Configuration
+
+The `CORS_ORIGINS` variable defines which frontend origins are allowed to access the API through browser CORS requests.
+
+Multiple origins must be separated by commas.
+
+Example:
+
+```env
+CORS_ORIGINS=http://localhost:5173,http://localhost:4200
+```
+
+Only configured origins are allowed by the CORS policy. Wildcard origins (`*`) are not used.
+
+When adding a new frontend, include its origin in `CORS_ORIGINS` and restart the API.
+
+### Security Notes
+
+- Never commit your real `.env` file.
+- Never expose your `JWT_SECRET`.
+- Use a strong, unique JWT secret in production.
+- Configure only trusted frontend origins.
+- Use environment variables to manage production secrets.
 
 ## Run the Application
 
@@ -85,6 +130,42 @@ npm run start:dev
 The API is available at:
 
 `http://localhost:3000`
+
+## Authentication
+
+The API uses JWT bearer authentication.
+
+### Register
+
+`POST /auth/register`
+
+Creates a new user account. Public registration assigns the `USER` role by default.
+
+### Login
+
+`POST /auth/login`
+
+Authenticates a user and returns a JWT access token.
+
+For protected endpoints, include the token in the request header:
+
+```http
+Authorization: Bearer <access_token>
+```
+
+### Authorization Rules
+
+| Resource | Access |
+|---|---|
+| Read events | Public |
+| Create events | ADMIN |
+| Update events | ADMIN |
+| Delete events | ADMIN |
+| Create reservations | Authenticated users |
+| List reservations | Authenticated users (own reservations only) |
+| Cancel reservations | Authenticated owners only |
+
+Reservation ownership is derived from the authenticated JWT identity, not from a client-provided user ID.
 
 ## Database Seeding
 
@@ -124,4 +205,4 @@ From the `backend/` directory:
 docker compose down
 ```
 
-To stop MongoDB without deleting its persistent data volume.
+This stops the MongoDB container without deleting its persistent data volume.
