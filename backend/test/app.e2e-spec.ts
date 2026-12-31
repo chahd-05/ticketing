@@ -7,10 +7,17 @@ import { AppModule } from './../src/app.module';
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+  beforeAll(async () => {
+    process.env.MONGODBURI =
+      'mongodb://localhost:27017/ticketing_test';
+    process.env.JWT_SECRET = 'e2e-test-secret-key';
+    process.env.JWT_EXPIRES_IN = '1d';
+    process.env.CORS_ORIGINS = 'http://localhost:5000';
+
+    const moduleFixture: TestingModule =
+      await Test.createTestingModule({
+        imports: [AppModule],
+      }).compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -23,7 +30,7 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
-  afterEach(async () => {
+  afterAll(async () => {
     await app.close();
   });
 });
