@@ -1,75 +1,169 @@
-# System Architecture and Data Model
+# Ticketing API — System Architecture
 
-## 1. Architecture Overview
+## 1. Overview
 
-The application is a NestJS REST API using MongoDB and Mongoose.
+The application follows NestJS modular architecture.
+
+Each module has a specific responsibility:
+
+- `UsersModule`: user persistence and account operations.
+- `AuthModule` / authentication components: JWT authentication guards and role-based authorization.
+- `EventsModule`: event management and ticket categories.
+- `ReservationsModule`: reservation creation, listing, cancellation, stock management, and ownership.
+- `Common`: shared guards, interceptors, pipes, and exception filters.
+- `AppModule`: application composition and global configuration.
+
+## 2. Module Architecture
 
 ```mermaid
 flowchart TD
     Client[HTTP Client]
-    Main[main.ts]
     App[AppModule]
     Config[ConfigModule]
-    Mongo[MongooseModule]
+    Database[(MongoDB)]
+    Users[UsersModule]
     Events[EventsModule]
     Reservations[ReservationsModule]
-    EC[EventsController]
-    ES[EventsService]
-    RC[ReservationsController]
-    RS[ReservationsService]
-    DB[(MongoDB)]
+    Auth[JWT Authentication]
+    Common[Common Components]
 
-    Client --> Main
-    Main --> App
+    Client --> App
     App --> Config
-    App --> Mongo
+    App --> Users
     App --> Events
     App --> Reservations
-    Events --> EC
-    Events --> ES
-    Reservations --> RC
-    Reservations --> RS
-    ES --> Mongo
-    RS --> Mongo
-    Mongo --> DB
+
+    Users --> Database
+    Events --> Database
+    Reservations --> Database
+
+    Auth --> Users
+    Events --> Auth
+    Reservations --> Auth
+
+    Common --> App
 ```
 
-## 2. Request Lifecycle
+## 3. Authentication and Authorization
+
+The API uses Passport JWT authentication.
+
+### Authentication Flow
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Controller
+    participant UsersService
+    participant Database
+    participant JWT as JWT Service
+
+    Client->>Controller: POST /auth/register
+    Controller->>UsersService: register(dto)
+    UsersService->>Database: Create user with bcrypt hash
+    Database-->>UsersService: Saved user
+    UsersService-->>Client: Registration result
+
+    Client->>Controller: POST /auth/login
+    Controller->>UsersService: login(dto)
+    UsersService->>Database: Find user by email
+    Database-->>UsersService: User credentials
+    UsersService->>UsersService: bcrypt.compare()
+    UsersService->>JWT: sign({ sub, role })
+    JWT-->>UsersService: Access token
+    UsersService-->>Client: access_token + user
+```
+
+### Protected Request Flow
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant Guard as JwtAuthGuard
+    participant Strategy as JwtStrategy
+    participant Users as UsersService
+    participant Roles as RolesGuard
+    participant Controller
+    participant Service
+    participant Filter as HttpExceptionFilter
+
+    Client->>Guard: Request with Bearer token
+    Guard->>Strategy: Validate JWT
+    Strategy->>Users: Find user by JWT subject
+    Users-->>Strategy: Authenticated user
+    Strategy-->>Guard: request.user
+    Guard->>Roles: Check required role
+    Roles-->>Controller: Authorized request
+    Controller->>Service: Execute operation
+    Service-->>Client: Response
+
+    Note over Guard,Filter: Authentication, authorization and application errors are handled through the HTTP pipeline.
+```
+
+## 4. Authorization Rules
+
+| Component | Responsibility |
+|---|---|
+| `JwtAuthGuard` | Verifies that the request contains a valid JWT |
+| `JwtStrategy` | Extracts and validates the token and loads the current user |
+| `RolesGuard` | Checks whether the authenticated user's role is allowed |
+| `@Roles()` | Declares required roles on protected handlers |
+
+Roles:
+
+- `USER`: can manage their own reservations.
+- `ADMIN`: can create, update, and delete events.
+
+Event reads remain public.
+
+Reservation endpoints require authentication. Reservation ownership is checked by the service using the authenticated user's ID.
+
+## 5. Reservation Ownership and Stock
+
+The authenticated identity is passed from the controller to `ReservationsService`.
+
+The service scopes reservation queries to the current user. It does not rely on a user ID supplied by the client.
+
+Ticket stock is updated atomically through MongoDB `findOneAndUpdate` with a remaining-stock condition and `$inc`.
 
 ```mermaid
 flowchart TD
-    Request[HTTP Request]
-    Validation[Global ValidationPipe]
-    Controller[Controller]
-    Service[Service]
-    Mongoose[Mongoose Model]
-    Database[(MongoDB)]
-    Interceptor[LoggingInterceptor]
-    Response[HTTP Response]
+    A[Authenticated user requests reservation]
+    B[Load event and ticket category]
+    C{Enough remaining stock?}
+    D[Return 409 Conflict]
+    E[Atomically decrement stock]
+    F[Create reservation with authenticated user ID]
+    G{Reservation creation successful?}
+    H[Restore stock]
+    I[Return reservation]
 
-    Request --> Validation
-    Validation --> Controller
-    Controller --> Service
-    Service --> Mongoose
-    Mongoose --> Database
-    Database --> Mongoose
-    Mongoose --> Service
-    Service --> Controller
-    Controller --> Interceptor
-    Interceptor --> Response
+    A --> B --> C
+    C -- No --> D
+    C -- Yes --> E --> F
+    F --> G
+    G -- No --> H
+    G -- Yes --> I
 ```
 
-The global ValidationPipe transforms request values, removes non-whitelisted fields and rejects unknown properties.
+Cancellation is restricted to a confirmed reservation owned by the authenticated user. Successful cancellation restores the corresponding ticket quantity.
 
-The LoggingInterceptor records the HTTP method, route, status code and duration.
+## 6. Database Model
 
-## 3. Data Model
+The database uses MongoDB documents managed through Mongoose schemas.
 
 ```mermaid
 erDiagram
-    EVENT ||--o{ TICKET_CATEGORY : contains
-    EVENT ||--o{ RESERVATION : referenced_by
-    TICKET_CATEGORY ||--o{ RESERVATION : reserved_through
+    USER ||--o{ RESERVATION : owns
+    EVENT ||--o{ RESERVATION : receives
+    EVENT ||--|{ TICKET_CATEGORY : contains
+
+    USER {
+        ObjectId _id
+        string email
+        string password
+        string role
+    }
 
     EVENT {
         ObjectId _id
@@ -77,12 +171,9 @@ erDiagram
         string description
         date date
         string category
-        date createdAt
-        date updatedAt
     }
 
     TICKET_CATEGORY {
-        ObjectId _id
         string name
         number price
         number capacity
@@ -92,50 +183,71 @@ erDiagram
     RESERVATION {
         ObjectId _id
         ObjectId event
+        ObjectId user
         ObjectId categoryId
         number quantity
         string status
-        date createdAt
-        date updatedAt
     }
 ```
 
-TicketCategory is an embedded subdocument inside Event.
+### Relationships
 
-Reservation references Event through its `event` field and identifies a ticket category through `categoryId`.
+- A user can own multiple reservations.
+- Each reservation belongs to one user.
+- Each reservation references an event.
+- An event embeds its ticket categories.
+- Each ticket category tracks its price, capacity, and remaining stock.
 
-## 4. Main Business Rules
+The `password` field is stored as a bcrypt hash and excluded from normal user queries.
 
-### Event management
-- An event contains ticket categories.
-- Each ticket category has a name, price, capacity and remaining stock.
-- Remaining stock cannot exceed total capacity.
-- New ticket categories initialize remaining stock from capacity.
+## 7. Global Request Pipeline
 
-### Reservation management
-- A reservation belongs to an existing event.
-- Its category must belong to that event.
-- Reservation quantity must be a positive integer.
-- Reservation status is either `CONFIRMED` or `CANCELLED`.
+The application configures shared HTTP behavior in `main.ts`:
 
-### Stock management
-- Reservation creation uses an atomic MongoDB update to decrement available stock.
-- Insufficient stock produces a conflict.
-- Reservation cancellation restores the reserved quantity.
-- A reservation cannot be cancelled twice.
+1. CORS configuration from environment variables.
+2. Global `ValidationPipe` for DTO validation and transformation.
+3. `LoggingInterceptor` for request logging.
+4. `HttpExceptionFilter` for consistent error responses.
+5. NestJS controllers, guards, and services process each request.
 
-## 5. Dependency Injection
+The security flow for protected endpoints includes JWT authentication and, where required, role authorization before controller execution.
 
-NestJS Dependency Injection provides:
-- `ConfigService` for environment configuration.
-- Mongoose models through `@InjectModel()`.
-- Services through module providers.
-- Controllers through module controllers.
+## 8. Error Handling
 
-`AppModule` imports `EventsModule` and `ReservationsModule`.
+`HttpExceptionFilter` catches HTTP and unexpected exceptions and returns a consistent response:
 
-## 6. Database Configuration
+```json
+{
+  "statusCode": 401,
+  "timestamp": "2026-12-31T10:00:00.000Z",
+  "path": "/reservations",
+  "message": "Unauthorized"
+}
+```
 
-MongoDB connection is configured using `MONGODBURI`.
+Unexpected server errors return a generic message. Internal implementation details are logged server-side and are not exposed in the response.
 
-The application loads environment variables through the global `ConfigModule`.
+## 9. Configuration
+
+The application uses `ConfigModule` to load environment variables.
+
+Important variables:
+
+- `PORT`
+- `MONGODBURI`
+- `NODE_ENV`
+- `JWT_SECRET`
+- `JWT_EXPIRES_IN`
+- `CORS_ORIGINS`
+
+Secrets must be configured outside source control.
+
+## 10. Quality and Testing
+
+The project uses:
+
+- Jest for unit tests.
+- Supertest for HTTP integration tests.
+- MongoDB test database for end-to-end scenarios.
+
+Tests cover authentication, role authorization, reservation ownership, error responses, and existing event/reservation behavior.
