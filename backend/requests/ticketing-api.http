@@ -1,62 +1,179 @@
 @baseUrl = http://localhost:3000
-@eventId = 650000000000000000000001
-@categoryId = 650000000000000000000011
+
+# Test accounts
+@userEmail = user@example.com
+@userPassword = StrongPassword123!
+
+@otherUserEmail = other@example.com
+@otherUserPassword = StrongPassword123!
+
+# Provision an ADMIN account through a trusted database/admin process.
+# Public registration always creates USER accounts.
+@adminEmail = admin@example.com
+@adminPassword = AdminPassword123!
+
+# Replace these IDs with values returned by your API.
+@eventId = REPLACE_WITH_EVENT_ID
+@categoryId = REPLACE_WITH_TICKET_CATEGORY_ID
 @reservationId = REPLACE_WITH_RESERVATION_ID
 
-### EVENTS
+### ==========================================
+### 1. AUTHENTICATION
+### ==========================================
 
-### Create an event
-POST {{baseUrl}}/events
+### Register USER
+# @name registerUser
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
 {
-  "title": "Developer Conference",
-  "description": "A conference about modern backend development",
-  "date": "2027-06-15T10:00:00.000Z",
+  "email": "{{userEmail}}",
+  "password": "{{userPassword}}"
+}
+
+### Login USER
+# @name userLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{userEmail}}",
+  "password": "{{userPassword}}"
+}
+
+### Register another USER for ownership tests
+# @name registerOtherUser
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{otherUserEmail}}",
+  "password": "{{otherUserPassword}}"
+}
+
+### Login second USER
+# @name otherUserLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{otherUserEmail}}",
+  "password": "{{otherUserPassword}}"
+}
+
+### Login ADMIN
+# @name adminLogin
+# Requires an existing ADMIN account.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+### ==========================================
+### 2. PUBLIC EVENT ENDPOINTS
+### ==========================================
+
+### List events - public
+GET {{baseUrl}}/events
+
+### Get event - public
+GET {{baseUrl}}/events/{{eventId}}
+
+### ==========================================
+### 3. EVENT AUTHORIZATION
+### ==========================================
+
+### Create event - ADMIN allowed
+# @name createEvent
+POST {{baseUrl}}/events
+Authorization: Bearer {{adminLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "title": "HTTP Collection Test Event",
+  "description": "Event created through REST Client",
+  "date": "2027-06-15T09:00:00.000Z",
   "category": "Technology",
   "ticketCategories": [
     {
       "name": "Standard",
       "price": 150,
       "capacity": 100
-    },
-    {
-      "name": "VIP",
-      "price": 300,
-      "capacity": 30
     }
   ]
 }
 
-### List all events
-GET {{baseUrl}}/events
-
-### Search and filter events
-GET {{baseUrl}}/events?category=Technology&search=conference&page=1&limit=10
-
-### Filter events by date range
-GET {{baseUrl}}/events?startDate=2027-01-01&endDate=2027-12-31
-
-### Get one event
-GET {{baseUrl}}/events/{{eventId}}
-
-### Update an event
-PATCH {{baseUrl}}/events/{{eventId}}
+### Create event - USER denied (expected 403)
+POST {{baseUrl}}/events
+Authorization: Bearer {{userLogin.response.body.access_token}}
 Content-Type: application/json
 
 {
-  "description": "Updated event description"
+  "title": "Unauthorized Event",
+  "description": "This request must be rejected",
+  "date": "2027-06-15T09:00:00.000Z",
+  "category": "Technology",
+  "ticketCategories": [
+    {
+      "name": "Standard",
+      "price": 150,
+      "capacity": 10
+    }
+  ]
 }
 
-### Delete an event (destructive)
-# Uncomment only when you intentionally want to delete this event.
+### Create event - no token (expected 401)
+POST {{baseUrl}}/events
+Content-Type: application/json
+
+{
+  "title": "Unauthenticated Event",
+  "description": "This request must be rejected",
+  "date": "2027-06-15T09:00:00.000Z",
+  "category": "Technology",
+  "ticketCategories": [
+    {
+      "name": "Standard",
+      "price": 150,
+      "capacity": 10
+    }
+  ]
+}
+
+### Update event - ADMIN allowed
+PATCH {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{adminLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "title": "Updated HTTP Collection Event"
+}
+
+### Update event - USER denied (expected 403)
+PATCH {{baseUrl}}/events/{{eventId}}
+Authorization: Bearer {{userLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "title": "Unauthorized Update"
+}
+
+### Delete event - ADMIN only
+# Run only when you intentionally want to delete the test event.
 # DELETE {{baseUrl}}/events/{{eventId}}
+# Authorization: Bearer {{adminLogin.response.body.access_token}}
 
+### ==========================================
+### 4. RESERVATION AUTHENTICATION
+### ==========================================
 
-### RESERVATIONS
-
-### Create a reservation using seeded event data
+### Create reservation - authenticated USER
+# @name createReservation
 POST {{baseUrl}}/reservations
+Authorization: Bearer {{userLogin.response.body.access_token}}
 Content-Type: application/json
 
 {
@@ -65,14 +182,72 @@ Content-Type: application/json
   "quantity": 2
 }
 
-### List all reservations
+### Create reservation - no token (expected 401)
+POST {{baseUrl}}/reservations
+Content-Type: application/json
+
+{
+  "eventId": "{{eventId}}",
+  "categoryId": "{{categoryId}}",
+  "quantity": 1
+}
+
+### List current USER reservations
 GET {{baseUrl}}/reservations
+Authorization: Bearer {{userLogin.response.body.access_token}}
 
-### Filter reservations by status
-GET {{baseUrl}}/reservations?status=CONFIRMED
+### List second USER reservations
+# Must not return the first user's reservations.
+GET {{baseUrl}}/reservations
+Authorization: Bearer {{otherUserLogin.response.body.access_token}}
 
-### Filter reservations by event
-GET {{baseUrl}}/reservations?eventId={{eventId}}
+### ==========================================
+### 5. RESERVATION OWNERSHIP
+### ==========================================
 
-### Cancel a reservation
+### Cancel own reservation - expected success
 PATCH {{baseUrl}}/reservations/{{reservationId}}/cancel
+Authorization: Bearer {{userLogin.response.body.access_token}}
+
+### Cancel another user's reservation - expected 404
+PATCH {{baseUrl}}/reservations/{{reservationId}}/cancel
+Authorization: Bearer {{otherUserLogin.response.body.access_token}}
+
+### Cancel already cancelled reservation - expected 409
+PATCH {{baseUrl}}/reservations/{{reservationId}}/cancel
+Authorization: Bearer {{userLogin.response.body.access_token}}
+
+### ==========================================
+### 6. AUTHENTICATION FAILURE
+### ==========================================
+
+### Invalid credentials - expected 401
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{userEmail}}",
+  "password": "WrongPassword123!"
+}
+
+### Invalid JWT - expected 401
+GET {{baseUrl}}/reservations
+Authorization: Bearer invalid.jwt.token
+
+### ==========================================
+### 7. VALIDATION
+### ==========================================
+
+### Invalid reservation quantity - expected 400
+POST {{baseUrl}}/reservations
+Authorization: Bearer {{userLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "eventId": "{{eventId}}",
+  "categoryId": "{{categoryId}}",
+  "quantity": 0
+}
+
+### Invalid event ObjectId - expected 400
+GET {{baseUrl}}/events/invalid-object-id
