@@ -1,183 +1,280 @@
-# REST API Contract
+# Ticketing API — API Contract
 
-## Base URL
+Base URL: `http://localhost:3000`
 
-`http://localhost:3000`
+All request and response bodies use JSON unless otherwise specified.
 
-All endpoints use JSON request and response bodies where applicable.
+## 1. Authentication
 
-## 1. Events
+Authentication is based on JWT bearer tokens.
 
-### Create an event
+### Register
 
-`POST /events`
+`POST /auth/register`
 
-Request body:
+Public endpoint. Creates a new account with the `USER` role by default.
 
-```json
-{
-  "title": "Morocco Tech Conference",
-  "description": "A conference about technology.",
-  "date": "2027-03-15T09:00:00.000Z",
-  "category": "Technology",
-  "ticketCategories": [
-    {
-      "name": "Standard",
-      "price": 150,
-      "capacity": 200
-    },
-    {
-      "name": "VIP",
-      "price": 350,
-      "capacity": 50
-    }
-  ]
-}
-```
-
-Validation:
-- title, description and category are required strings.
-- date must be a valid date string.
-- ticketCategories must be an array.
-- Each ticket category requires a name, price and capacity.
-- Price must be at least 0.01.
-- Capacity must be at least 1.
-- `remaining` is initialized from `capacity` by the service.
-
-### List events
-
-`GET /events`
-
-Optional query parameters:
-
-| Parameter | Description |
-|---|---|
-| category | Filter by event category |
-| search | Search title and description |
-| startDate | Minimum event date |
-| endDate | Maximum event date |
-| page | Page number, default 1 |
-| limit | Results per page, default 10, maximum 100 |
-
-Example:
-
-`GET /events?category=Technology&search=conference&page=1&limit=10`
-
-Response structure:
+Request:
 
 ```json
 {
-  "data": [],
-  "meta": {
-    "total": 0,
-    "page": 1,
-    "limit": 10,
-    "totalPages": 0
-  }
+  "email": "user@example.com",
+  "password": "StrongPassword123!"
 }
 ```
 
-### Get one event
+Behavior:
+- Validates the email and password.
+- Hashes the password using bcrypt before persistence.
+- Assigns the default `USER` role.
+- Rejects an email that already exists.
 
-`GET /events/:id`
+### Login
 
-Returns the event matching the MongoDB ObjectId.
+`POST /auth/login`
 
-### Update an event
+Public endpoint. Authenticates an existing user.
 
-`PATCH /events/:id`
+Request:
 
-Accepts the same fields as event creation, all optional.
-
-If `ticketCategories` is supplied, the service rebuilds the categories and initializes their remaining stock from capacity.
-
-### Delete an event
-
-`DELETE /events/:id`
+```json
+{
+  "email": "user@example.com",
+  "password": "StrongPassword123!"
+}
+```
 
 Successful response:
 
 ```json
 {
-  "message": "Event deleted successfully"
+  "access_token": "<jwt-token>",
+  "user": {
+    "id": "<user-id>",
+    "email": "user@example.com",
+    "role": "USER"
+  }
 }
 ```
 
-## 2. Reservations
+The token must be sent with protected requests:
 
-### Create a reservation
+```http
+Authorization: Bearer <access_token>
+```
 
-`POST /reservations`
+Invalid credentials return `401 Unauthorized`.
 
-Request body:
+## 2. Events
+
+Event read operations are public. Event mutations require the `ADMIN` role.
+
+### List Events
+
+`GET /events`
+
+Access: Public.
+
+Returns the available events.
+
+### Get Event
+
+`GET /events/:id`
+
+Access: Public.
+
+Returns one event by its MongoDB ObjectId.
+
+### Create Event
+
+`POST /events`
+
+Access: `ADMIN`.
+
+Request example:
 
 ```json
 {
-  "eventId": "650000000000000000000001",
-  "categoryId": "650000000000000000000011",
+  "title": "Morocco Tech Conference",
+  "description": "Technology and innovation conference",
+  "date": "2027-06-15T09:00:00.000Z",
+  "category": "Technology",
+  "ticketCategories": [
+    {
+      "name": "Standard",
+      "price": 150,
+      "capacity": 100
+    }
+  ]
+}
+```
+
+Behavior:
+- Validates all event fields.
+- Validates nested ticket category data.
+- Initializes each category's remaining stock from its capacity.
+
+### Update Event
+
+`PATCH /events/:id`
+
+Access: `ADMIN`.
+
+Updates the specified event using the supplied fields.
+
+### Delete Event
+
+`DELETE /events/:id`
+
+Access: `ADMIN`.
+
+Deletes the specified event.
+
+## 3. Reservations
+
+All reservation endpoints require a valid JWT.
+
+Reservation ownership is derived from the authenticated user. The client must not supply an owner ID to select another user's reservations.
+
+### Create Reservation
+
+`POST /reservations`
+
+Access: Authenticated user.
+
+Request:
+
+```json
+{
+  "eventId": "<event-object-id>",
+  "categoryId": "<ticket-category-object-id>",
   "quantity": 2
 }
 ```
 
-Validation:
-- eventId and categoryId must be valid MongoDB ObjectIds.
-- quantity must be an integer greater than or equal to 1.
+Behavior:
+- Validates the event and ticket category identifiers.
+- Requires a positive integer quantity.
+- Checks available ticket stock.
+- Decrements stock atomically to prevent overselling.
+- Associates the reservation with the authenticated user.
+- Returns `409 Conflict` when stock is insufficient.
 
-Business rules:
-- The event must exist.
-- The ticket category must belong to the event.
-- Sufficient stock must be available.
-- Stock is decremented atomically.
-- New reservations have status `CONFIRMED`.
-
-### List reservations
+### List My Reservations
 
 `GET /reservations`
 
-Optional query parameters:
+Access: Authenticated user.
 
-| Parameter | Description |
-|---|---|
-| status | `CONFIRMED` or `CANCELLED` |
-| eventId | Filter by event ObjectId |
-| categoryId | Filter by ticket category ObjectId |
+Returns reservations belonging to the authenticated user only.
 
-Example:
+Optional filters supported by the reservation service:
+- `eventId`
+- `status`
 
-`GET /reservations?status=CONFIRMED&eventId=650000000000000000000001`
+The authenticated user's identity is always applied to the database query.
 
-The event reference is populated in the returned reservations.
-
-### Cancel a reservation
+### Cancel Reservation
 
 `PATCH /reservations/:id/cancel`
 
-Business rules:
-- Only confirmed reservations can be cancelled.
-- Cancellation restores the reserved ticket quantity to event stock.
-- An already cancelled reservation returns a conflict.
-- A missing reservation returns not found.
+Access: Authenticated owner.
 
-## 3. Validation and error handling
+Behavior:
+- Cancels only a confirmed reservation belonging to the authenticated user.
+- Restores the reserved ticket quantity to the event category.
+- Returns `404 Not Found` when the reservation is unavailable to the authenticated user.
+- Returns `409 Conflict` when the reservation has already been cancelled.
 
-The application uses a global ValidationPipe with:
+## 4. Authorization Matrix
+
+| Operation | Public | USER | ADMIN |
+|---|---:|---:|---:|
+| Register | Yes | Yes | Yes |
+| Login | Yes | Yes | Yes |
+| List events | Yes | Yes | Yes |
+| Get event | Yes | Yes | Yes |
+| Create event | No | No | Yes |
+| Update event | No | No | Yes |
+| Delete event | No | No | Yes |
+| Create reservation | No | Yes | Yes |
+| List own reservations | No | Yes | Yes |
+| Cancel own reservation | No | Yes | Yes |
+
+Public registration always assigns `USER`. An administrator account must be provisioned through a trusted administrative process.
+
+## 5. Validation Rules
+
+Global validation is configured using NestJS `ValidationPipe` with:
 - `transform: true`
 - `whitelist: true`
 - `forbidNonWhitelisted: true`
 
-Invalid request bodies return HTTP 400.
+Invalid or unexpected fields are rejected.
 
-ObjectId route parameters are validated through `ParseObjectIdPipe`.
-Invalid ObjectIds return HTTP 400.
+Examples:
+- Invalid email format: `400 Bad Request`.
+- Missing required fields: `400 Bad Request`.
+- Quantity below 1 or not an integer: `400 Bad Request`.
+- Invalid MongoDB ObjectId: `400 Bad Request`.
+- Invalid nested ticket category values: `400 Bad Request`.
 
-The services use:
-- HTTP 404 when an event, reservation or ticket category is not found.
-- HTTP 409 when ticket stock is insufficient or a reservation is already cancelled.
+## 6. HTTP Status Codes
 
-## 4. Request logging
+| Status | Meaning |
+|---|---|
+| `200 OK` | Successful read or update |
+| `201 Created` | Successful registration, login, or resource creation |
+| `400 Bad Request` | Validation error or malformed identifier |
+| `401 Unauthorized` | Missing, invalid, or expired JWT; invalid login credentials |
+| `403 Forbidden` | Authenticated user does not have the required role |
+| `404 Not Found` | Resource does not exist or is unavailable to the current owner |
+| `409 Conflict` | Insufficient ticket stock or reservation already cancelled |
+| `500 Internal Server Error` | Unexpected server error |
 
-A global logging interceptor records:
-- HTTP method
-- Request route
-- Response status
-- Request duration
+## 7. Standard Error Response
+
+The global `HttpExceptionFilter` formats errors consistently.
+
+Example:
+
+```json
+{
+  "statusCode": 400,
+  "timestamp": "2026-12-31T10:00:00.000Z",
+  "path": "/reservations",
+  "message": ["quantity must not be less than 1"]
+}
+```
+
+Fields:
+- `statusCode`: HTTP status code.
+- `timestamp`: time when the error occurred.
+- `path`: request path.
+- `message`: safe error message or validation messages.
+
+Unexpected internal errors return a generic server message instead of exposing implementation details.
+
+## 8. CORS
+
+Allowed browser origins are configured through `CORS_ORIGINS`.
+
+Multiple origins are comma-separated:
+
+```env
+CORS_ORIGINS=http://localhost:5000,http://localhost:4200
+```
+
+Requests from origins not included in the configuration are not allowed by the CORS policy.
+
+## 9. Security Guarantees
+
+- Passwords are hashed with bcrypt.
+- JWTs are verified through Passport's JWT strategy.
+- Protected routes require a valid bearer token.
+- Event mutations require the `ADMIN` role.
+- Reservation ownership comes from the verified JWT identity.
+- Reservation listing is scoped to the current user.
+- Foreign reservation cancellation does not disclose resource existence.
+- DTO validation rejects unexpected request properties.
+- Unexpected server errors do not expose internal exception details.
