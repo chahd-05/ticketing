@@ -1,8 +1,11 @@
+
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ReservationsService } from './reservations.service';
 
 describe('ReservationsService', () => {
     let service: ReservationsService;
+
+    const userId = '6b36358a687a4fc4ee929b71';
 
     const mockUpdateOne = jest.fn();
     const mockFindById = jest.fn();
@@ -14,6 +17,7 @@ describe('ReservationsService', () => {
 
     const mockReservationFindById = jest.fn();
     const mockReservationFindOneAndUpdate = jest.fn();
+    const mockReservationFindOne = jest.fn();
     const mockReservationUpdateOne = jest.fn();
 
     const mockEventModel = {
@@ -26,6 +30,7 @@ describe('ReservationsService', () => {
         create: jest.fn(),
         find: mockFindReservations,
         findById: mockReservationFindById,
+        findOne: mockReservationFindOne,
         findOneAndUpdate: mockReservationFindOneAndUpdate,
         updateOne: mockReservationUpdateOne,
     };
@@ -44,11 +49,14 @@ describe('ReservationsService', () => {
             mockFindById.mockResolvedValue(null);
 
             await expect(
-                service.create({
-                    eventId: '6b2beee6ef4fce98e0e96695',
-                    categoryId: '6b2beee6ef4fce98e0e96696',
-                    quantity: 2,
-                }),
+                service.create(
+                    {
+                        eventId: '6b2beee6ef4fce98e0e96695',
+                        categoryId: '6b2beee6ef4fce98e0e96696',
+                        quantity: 2,
+                    },
+                    userId,
+                ),
             ).rejects.toThrow(NotFoundException);
 
             expect(mockReservationModel.create).not.toHaveBeenCalled();
@@ -65,11 +73,14 @@ describe('ReservationsService', () => {
             });
 
             await expect(
-                service.create({
-                    eventId: '6b2beee6ef4fce98e0e96695',
-                    categoryId: '6b2beee6ef4fce98e0e96697',
-                    quantity: 2,
-                }),
+                service.create(
+                    {
+                        eventId: '6b2beee6ef4fce98e0e96695',
+                        categoryId: '6b2beee6ef4fce98e0e96697',
+                        quantity: 2,
+                    },
+                    userId,
+                ),
             ).rejects.toThrow('Ticket category not found');
 
             expect(mockReservationModel.create).not.toHaveBeenCalled();
@@ -88,11 +99,14 @@ describe('ReservationsService', () => {
             mockFindOneAndUpdate.mockResolvedValue(null);
 
             await expect(
-                service.create({
-                    eventId: '6b2beee6ef4fce98e0e96695',
-                    categoryId: '6b2beee6ef4fce98e0e96696',
-                    quantity: 2,
-                }),
+                service.create(
+                    {
+                        eventId: '6b2beee6ef4fce98e0e96695',
+                        categoryId: '6b2beee6ef4fce98e0e96696',
+                        quantity: 2,
+                    },
+                    userId,
+                ),
             ).rejects.toThrow(ConflictException);
 
             expect(mockReservationModel.create).not.toHaveBeenCalled();
@@ -124,6 +138,7 @@ describe('ReservationsService', () => {
             });
 
             const savedReservation = {
+                user: userId,
                 event: dto.eventId,
                 categoryId: dto.categoryId,
                 quantity: 2,
@@ -132,11 +147,12 @@ describe('ReservationsService', () => {
 
             mockReservationModel.create.mockResolvedValue(savedReservation);
 
-            const result = await service.create(dto);
+            const result = await service.create(dto, userId);
 
             expect(mockFindOneAndUpdate).toHaveBeenCalled();
             expect(mockReservationModel.create).toHaveBeenCalledWith(
                 expect.objectContaining({
+                    user: expect.any(Object),
                     quantity: 2,
                     status: 'CONFIRMED',
                 }),
@@ -167,9 +183,9 @@ describe('ReservationsService', () => {
                 new Error('Reservation creation failed'),
             );
 
-            await expect(service.create(dto)).rejects.toThrow(
-                'Reservation creation failed',
-            );
+            await expect(
+                service.create(dto, userId),
+            ).rejects.toThrow('Reservation creation failed');
 
             expect(mockUpdateOne).toHaveBeenCalledWith(
                 expect.any(Object),
@@ -194,9 +210,11 @@ describe('ReservationsService', () => {
             });
             mockSort.mockResolvedValue(reservations);
 
-            const result = await service.findAll({});
+            const result = await service.findAll({}, userId);
 
-            expect(mockFindReservations).toHaveBeenCalledWith({});
+            const query = mockFindReservations.mock.calls[0][0];
+
+            expect(query.user.toString()).toBe(userId);
             expect(mockPopulate).toHaveBeenCalledWith('event');
             expect(mockSort).toHaveBeenCalledWith({ createdAt: -1 });
             expect(result).toEqual(reservations);
@@ -211,14 +229,18 @@ describe('ReservationsService', () => {
             });
             mockSort.mockResolvedValue([]);
 
-            await service.findAll({
-                status: 'CONFIRMED' as any,
-                eventId: '6b2beee6ef4fce98e0e96695',
-                categoryId: '6b2beee6ef4fce98e0e96696',
-            });
+            await service.findAll(
+                {
+                    status: 'CONFIRMED' as any,
+                    eventId: '6b2beee6ef4fce98e0e96695',
+                    categoryId: '6b2beee6ef4fce98e0e96696',
+                },
+                userId,
+            );
 
             const query = mockFindReservations.mock.calls[0][0];
 
+            expect(query.user.toString()).toBe(userId);
             expect(query.status).toBe('CONFIRMED');
             expect(query.event.toString()).toBe(
                 '6b2beee6ef4fce98e0e96695',
@@ -240,10 +262,10 @@ describe('ReservationsService', () => {
 
         it('should throw NotFoundException when reservation does not exist', async () => {
             mockReservationFindOneAndUpdate.mockResolvedValue(null);
-            mockReservationFindById.mockResolvedValue(null);
+            mockReservationFindOne.mockResolvedValue(null);
 
             await expect(
-                service.cancel(reservation._id),
+                service.cancel(reservation._id, userId),
             ).rejects.toThrow(NotFoundException);
 
             expect(mockUpdateOne).not.toHaveBeenCalled();
@@ -251,10 +273,10 @@ describe('ReservationsService', () => {
 
         it('should throw ConflictException when reservation is already cancelled', async () => {
             mockReservationFindOneAndUpdate.mockResolvedValue(null);
-            mockReservationFindById.mockResolvedValue(reservation);
+            mockReservationFindOne.mockResolvedValue(reservation);
 
             await expect(
-                service.cancel(reservation._id),
+                service.cancel(reservation._id, userId),
             ).rejects.toThrow(ConflictException);
 
             expect(mockUpdateOne).not.toHaveBeenCalled();
@@ -276,11 +298,12 @@ describe('ReservationsService', () => {
                 populate: jest.fn().mockResolvedValue(populatedReservation),
             });
 
-            const result = await service.cancel(reservation._id);
+            const result = await service.cancel(reservation._id, userId);
 
             expect(mockReservationFindOneAndUpdate).toHaveBeenCalledWith(
                 expect.objectContaining({
                     _id: expect.anything(),
+                    user: expect.any(Object),
                     status: 'CONFIRMED',
                 }),
                 {
@@ -306,7 +329,7 @@ describe('ReservationsService', () => {
             mockUpdateOne.mockResolvedValue({ matchedCount: 0 });
 
             await expect(
-                service.cancel(reservation._id),
+                service.cancel(reservation._id, userId),
             ).rejects.toThrow(NotFoundException);
 
             expect(mockReservationUpdateOne).toHaveBeenCalledWith(

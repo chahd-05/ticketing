@@ -25,7 +25,7 @@ export class ReservationsService {
         private readonly reservationModel: Model<ReservationDocument>,
     ) {}
 
-    async create(dto: createReservationDto) {
+    async create(dto: createReservationDto, userId: string) {
         const event = await this.eventModel.findById(dto.eventId);
 
         if (!event) {
@@ -64,6 +64,7 @@ export class ReservationsService {
 
         try {
             return await this.reservationModel.create({
+                user: new Types.ObjectId(userId),
                 event: new Types.ObjectId(dto.eventId),
                 categoryId: new Types.ObjectId(dto.categoryId),
                 quantity: dto.quantity,
@@ -86,8 +87,10 @@ export class ReservationsService {
         }
     }
 
-    async findAll(filters: FindReservationsDto) {
-        const query: Record<string, unknown> = {};
+    async findAll(filters: FindReservationsDto, userId: string) {
+        const query: Record<string, unknown> = {
+            user: new Types.ObjectId(userId),
+        };
 
         if (filters.status) {
             query.status = filters.status;
@@ -107,10 +110,13 @@ export class ReservationsService {
             .sort({ createdAt: -1 });
     }
 
-    async cancel(id: string) {
+    async cancel(id: string, userId: string) {
+        const ownerId = new Types.ObjectId(userId);
+
         const reservation = await this.reservationModel.findOneAndUpdate(
             {
                 _id: new Types.ObjectId(id),
+                user: ownerId,
                 status: ReservationStatus.CONFIRMED,
             },
             {
@@ -123,7 +129,12 @@ export class ReservationsService {
 
         if (!reservation) {
             const existingReservation =
-                await this.reservationModel.findById(id);
+                await this.reservationModel.findOne({
+                    _id: new Types.ObjectId(id),
+                    user: ownerId,
+                }
+                    
+                );
 
             if (!existingReservation) {
                 throw new NotFoundException('Reservation not found');
