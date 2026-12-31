@@ -167,6 +167,29 @@ Authorization: Bearer <access_token>
 
 Reservation ownership is derived from the authenticated JWT identity, not from a client-provided user ID.
 
+### Global Exception Handling
+
+The API uses a global `HttpExceptionFilter` to return consistent error responses.
+
+Every error response follows this structure:
+
+| Field | Description |
+|---|---|
+| `statusCode` | HTTP status code |
+| `timestamp` | Date and time of the error in ISO 8601 format |
+| `path` | Request URL |
+| `message` | Error description or validation messages |
+
+Example — validation error (`400 Bad Request`):
+
+```json
+{
+  "statusCode": 400,
+  "timestamp": "2026-12-31T10:00:00.000Z",
+  "path": "/auth/register",
+  "message": ["email must be an email"]
+}
+
 ## Database Seeding
 
 To insert the initial sample events:
